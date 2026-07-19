@@ -22,7 +22,7 @@ import { countUp, snapCount } from './anim.js';
 const LOW_LIVES = 5;
 
 let goldValueEl, livesValueEl, waveValueEl, scoreValueEl, countdownEl;
-let btnWave, btnSpeed, btnMute, btnToStages;
+let btnWave, btnSpeed, btnMute, btnToStages, btnRotateL, btnRotateR;
 
 let lastGold = 0;       // 마지막 유효 값 유지 — NaN/undefined 노출 금지
 let lastLives = 0;
@@ -114,6 +114,8 @@ export function initHud() {
   btnSpeed = document.getElementById('btn-speed');
   btnMute = document.getElementById('btn-mute');
   btnToStages = document.getElementById('btn-to-stages');
+  btnRotateL = document.getElementById('btn-rotate-left');
+  btnRotateR = document.getElementById('btn-rotate-right');
 
   waveTotal = WAVES.length || 10;
   setWave(0);
@@ -147,6 +149,18 @@ export function initHud() {
   // 나가기(계약 §9 선택 버튼) — 게임 중 스테이지 선택 화면으로 복귀. main이 상태 전환.
   if (btnToStages) {
     btnToStages.addEventListener('click', () => emit('ui:stage-select-requested', {}));
+  }
+
+  // 맵 좌우 회전(계약 §6.7·§9 v1.2) — 발행만, 회전 수행은 scene/camera 소관.
+  if (btnRotateL) {
+    btnRotateL.textContent = '↺ 좌회전';
+    btnRotateL.setAttribute('aria-label', '맵 좌회전');
+    btnRotateL.addEventListener('click', () => emit('ui:camera-rotate', { dir: -1 }));
+  }
+  if (btnRotateR) {
+    btnRotateR.textContent = '우회전 ↻';
+    btnRotateR.setAttribute('aria-label', '맵 우회전');
+    btnRotateR.addEventListener('click', () => emit('ui:camera-rotate', { dir: 1 }));
   }
 
   on('game:started', () => {

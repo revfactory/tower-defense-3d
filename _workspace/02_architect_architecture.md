@@ -17,12 +17,12 @@
 | 그리드 | **15열 × 10행, 1타일 = 1 world unit** | GDD·code-standards. 원본 15×10 계승 |
 | 원점 | 그리드 (0,0) 타일의 **좌상단 모서리** = world (0,0). 필드는 x∈[0,15], z∈[0,10] | code-standards 기본. 타일 중심 = (col+0.5, row+0.5) |
 | **단위 환산 계수** | **px → unit = ÷ 64** (원본 1타일 64px = 1 unit). **1/48 아님** | 원본은 code-standards 기본값(48px)을 64px로 오버라이드함(원본 §2). "1타일=1unit"이 이 계수를 강제. team-lead 지시 "1/48"은 착오로 판정 — §단위 환산 참조 |
-| 카메라 | **고정 쿼터뷰 PerspectiveCamera**, fov 45, 앙각 ≈55°, 회전 없음, ±15% 줌만 | GDD D3·AC-28. 자유 궤도 금지 |
+| 카메라 | **쿼터뷰 PerspectiveCamera**, fov 45, 앙각 ≈55°(불변), **방위각 90° 스냅 회전 좌/우**(연출 트윈 ~0.3s), ±15% 줌만 | GDD D3·AC-28(v1.2 개정). 자유 궤도·팬 금지 — 스냅 회전만. 조명·그림자는 월드 고정 |
 | 게임 루프 | 고정 타임스텝 1/60초, 배속은 누적량에 곱함 | 원본 계승(불변). sim ≡ 실플레이 |
 | 로직·뷰 분리 | `map`·`entities`·`systems`·`data`는 three import 0건 | 제1 불변식. sim 재사용·부분 재실행(AC-44) |
 | 애니메이션 | GLB 내장 트랜스폼 클립(idle/attack/walk). 클립 부재 시 절차 트윈 강등 | GDD D7. 뷰가 AnimationMixer 소유 |
 | 에셋 폴백 | GLB 부재 → 프리미티브, 클립 부재 → 절차 트윈. 게임은 에셋 없이 실행 | GDD D7·AC-41 |
-| 이벤트 계약 | 원본 43종 계승. **신규 0종, 변경 7종(좌표 `x,y`→`x,z`)** | 3D는 표현 계층. 규칙 이벤트 불변 |
+| 이벤트 계약 | 원본 43종 계승 + **3D 신규 1종(`ui:camera-rotate`)** = **44종**. 변경 7종(좌표 `x,y`→`x,z`) | 규칙 이벤트 불변. 카메라 회전은 뷰 제어(v1.2) |
 | 실행 | `python3 -m http.server 8000` → `http://localhost:8000` | ES 모듈 CORS |
 | 배포 | GitHub Pages — 상대 경로만(선행 `/` 금지), 루트 `.nojekyll`, 소문자 snake_case | AC-45 |
 
@@ -122,6 +122,7 @@ tower-defense-3d/
 - 동일 소유자 디렉토리 내부 직접 호출 허용(예: `ui/shop`→`ui/placement`). 계약 대상 아님.
 - 읽기 화살표: 모든 모듈→`core/events`·`data/*`. `view/*`·`ui/*`·`fx/*`→`core/assets`(get). `systems`·`entities`→`map/grid`·`map/path`. `ui/*`→`systems/economy`·`combat` 읽기 API, `map/grid`(worldToGrid), **`scene/camera`(getCamera, read-only — 월드 {x,z}→화면 픽셀 투영, panel DOM 배치·placement 픽킹. 카메라 미준비 시 화면 중앙 폴백)**. `main`→전부.
   - (v1.1 기록 — ui-dev 제기): `ui/panel`·`ui/placement`는 `scene/camera`를 **읽기 전용**으로만 참조(투영·픽킹). ui는 뷰 계층이라 three 접근 허용(로직·뷰 분리 대상 아님). `ui/anim.js`는 `vendor/anime.esm.min.js` 직접 import(§8 허용 범위 = fx/tween·ui/*).
+  - (v1.2 기록 — 카메라 회전): `main`이 `ui:camera-rotate` 구독→`camera.rotate(dir)` 라우팅, **매 프레임 `camera.update(realDt)` 구동(render 단계 최선두)** + **`panel.repositionPanel()` 매 프레임 호출**(가시 시에만 재투영). `ui/hud`→`core/events`(발행)만 — 카메라 직접 접근 없음(main 경유). `ui/panel`은 `repositionPanel()` 신설 export(scene/camera 읽기는 기존 범위 내 — 신규 결합 없음, 호출 빈도만 매 프레임).
 - **`fx/*`·`audio/*`→이벤트 구독만**(읽기 API도 금지 — 통째로 빼도 게임이 돌아야 함).
 - **`entities`·`systems`·`map`·`data`→three import 절대 금지**(제1 불변식). 뷰 동기화는 `view/*`가 이벤트 구독 + 컬렉션 읽기로 수행.
 - `systems/progress`→`core/storage`. 순환 import 금지.
@@ -266,12 +267,47 @@ fx/ui/view는 페이로드/컬렉션 객체에서 **아래 필드만** 읽는다
 - `worldToGrid({x,z})` → `{col: Math.floor(x), row: Math.floor(z)}`.
 - `TILE_SIZE = 1`, `COLS = 15`, `ROWS = 10`. `TILE = {GRASS:0, PATH:1, DECO:2}`. `isBuildable`·`occupy`·`release`·`tileAt`·`inBounds`는 원본 동일(그리드 좌표 무단위).
 
-### 5.2 카메라 (`scene/camera.js`, engine-dev) — 고정 쿼터뷰 (AC-28)
+### 5.2 카메라 (`scene/camera.js`, engine-dev) — 쿼터뷰 + 방위각 90° 스냅 회전 (AC-28, v1.2 개정)
 - `PerspectiveCamera(fov=45, aspect, near=0.1, far=100)`. `up=(0,1,0)`.
-- 타깃 = 맵 중심 `(7.5, 0, 5)`. 앙각 ≈55°(회전 없음). **제안 시작 위치 `(7.5, 14, 15)`** (타깃 바라봄 → 앙각 ≈54.5°). 5스테이지 전부 동일 15×10라 한 카메라가 전부 커버.
-- **줌:** 뷰축 방향 도리 ±15%만(휠/핀치). 자유 궤도·회전·팬 금지. `getRayFromPointer(ndc)` → 지면(y=0) 교차용 Ray 제공(core/input이 픽킹에 사용).
+- 타깃 = 맵 중심 `(7.5, 0, 5)`. 앙각 ≈55°(**불변**). 방위각 0° 기준 오프셋 `OFFSET=(0,14,10)` → 시작 위치 `(7.5,14,15)`(앙각 ≈54.5°). 5스테이지 전부 동일 15×10라 한 카메라가 전부 커버.
+- **줌:** 뷰축 방향 도리 ±15%만(휠/핀치). `getRayFromPointer(ndc)` → 지면(y=0) 교차용 Ray 제공(core/input이 픽킹에 사용).
 - 리사이즈 시 aspect 갱신. `renderer.outputColorSpace=SRGBColorSpace`.
 - **리사이즈 소유권(v1.1):** `renderer.resize()`가 #stage 부모 크기의 단일 소유자로 캔버스 사이즈를 갱신하고 **계산한 `aspect`(number)를 반환** → main이 그 값으로 `camera.resizeCamera(aspect)` 호출(중복 계산·불일치 방지). 반환값 무시 가능(하위 호환). engine-dev 제기·team-lead 수용.
+
+#### 5.2.a 회전 규격 (v1.2 신설 — AC-28 개정) — engine-dev
+**허용 = 맵 중심 기준 방위각(azimuth) 90° 스텝 좌/우 스냅 회전. 금지 = 자유 궤도·팬·앙각/거리 변경.** 회전은 오프셋 벡터의 **수평 성분만 Y축 둘레로 90° 배수 회전**시키므로 **앙각·뷰축 거리·줌 클램프는 자동 불변**(수직 성분·벡터 길이 보존). 4개 직교 방위(0°/90°/180°/270°)만 정지 상태로 허용.
+
+- **카메라 상태 = `{ zoomF, azimuthStep(정수), azimuthRad(현재, 트윈됨) }`.** 정지 시 `azimuthRad == azimuthStep·90°`. 베이스 포즈 = `TARGET + Ry(azimuthRad)·OFFSET·zoomF`, 방향 = `lookAt(TARGET)`.
+- **단일 기록자 원칙(v1.2 신불변식):** `scene/camera.js`가 카메라 월드 트랜스폼(position/quaternion)의 **유일 기록자**다. `zoom()`·`rotate()`는 상태만 변경하고 **포즈 기록은 `update(dt)` 한 곳**에서만 한다(기존 `zoom()`의 `applyPose()` 직접 호출은 제거 — `zoomF`만 갱신).
+- **`rotate(dir)`** (`dir:-1=좌 | 1=우`): `azimuthStep += dir`(목표 방위각 누적). **연타 시 락아웃·드롭 없이 목표만 누적** — 트윈이 뒤따라 수렴. `azimuthStep`은 정수라 부동소수 드리프트 없음(표시 각 = `step·90°`).
+- **`update(dt)`**(매 프레임, render 단계): `azimuthRad`를 `azimuthStep·90°`로 지수 감쇠/ease-out 접근(**~0.3s/90° 스텝**; 트윈 중 재타깃되면 새 목표로 매끄럽게 이어감), 그 후 베이스 포즈를 **가산 델타로 기록**(§5.2.b 셰이크 합성). 카메라 미초기화 시 no-op. **시각 전용 — 고정 스텝 `update()`(로직) 아님. 카메라는 로직 상태에 영향 없음.**
+- **조명·그림자 월드 고정:** `scene/lights`의 태양 방향·그림자 카메라는 회전에 불참(월드 좌표계 고정 — 회전해도 그림자 방향 일관). tint도 불변.
+- **프레이밍 보장:** 앙각·거리 불변 + 필드 중심 고정이라 4방위 모두 15×10을 담는다. 측면 방위(90°/270°)는 가로 10·깊이 15로 가로 여유가 **더 크다**(정면 방위 가로 15가 최악 프레이밍이었음) → 회전이 프레이밍을 악화시키지 않음. playtester가 4방위 스크린샷으로 확인.
+
+#### 5.2.b 셰이크 합성 규약 (v1.2 신설) — engine-dev 구현 제약, fx-dev 무변(검증 항목)
+`fx/particles`의 카메라 셰이크(`boss:spawned` 1회)는 `cam.position`을 **자기-되돌림 델타**(`sub(last); add(offset)`)로 변형한다(현행 유지). 회전 트윈의 베이스 포즈 기록이 **절대 대입**이면 이 델타를 클로버(over-subtract)한다. 따라서:
+- **`update(dt)`의 베이스 포즈 기록도 가산 델타로 한다:** `cam.position.sub(prevBase); cam.position.add(newBase)`(자기 `prevBase` 저장·되돌림). 두 델타(베이스·셰이크)는 각자 자기 이전 기여만 되돌리므로 **순서 무관하게 `pos = newBase + shakeOffset`으로 합성**된다(가산 교환). 방향(lookAt)은 카메라 전유·셰이크는 position만(현행) — 충돌 없음.
+- **프레임 순서(main.frameRender):** `camera.update(realDt)` → `runtime.syncs`(entityview 빌보드가 갱신된 `camera.quaternion` 폴링, particles `applyShake`가 그 위에 가산, `repositionPanel` 재투영) → `renderScene`. 이 순서로 빌보드·회전 모두 **당프레임 최신**(스테일 0).
+- **fx-dev 조치 불요**(applyShake 무변). 단 델타 합성 전제가 성립하는지 QA 통합 스모크에서 회전+보스셰이크 동시 시나리오로 검증.
+
+#### 5.2.c 회전 영향 분석 (v1.2 — team-lead 필수 확인 항목) — 실코드 근거
+회전 후에도 무결한 구조인지 실코드로 판정한 결과. **결론: 월드 공간 앵커·라이브 카메라 폴링 구조는 자동 정합(무변). DOM 투영 1건만 개정.**
+
+| 대상 | 실코드 근거 | 회전 정합성 | 조치 |
+|---|---|---|---|
+| **픽킹**(input `getRayFromPointer`) | `camera.js:80` `raycaster.setFromCamera(ndc, camera)` + `input.js:62` 매 포인터 이벤트 `getRayFromPointer` 호출 | **자동 정합** — 매 호출 라이브 카메라 world 행렬로 Ray 산출. 회전 중 포인터의 지면 교차가 렌더 프레임과 항상 일치(별도 캐시 행렬 없음) | 무변 |
+| **HP바 빌보드**(entityview) | `entityview.js:470` `bar.quaternion.copy(camera.quaternion)` — sync 매 프레임 | **자동 추종** — 라이브 카메라 쿼터니언 폴링. 회전 시 즉시 재정렬 | 무변 |
+| **placement 고스트·사거리 링** | `placement.js:219` `previewRoot.position=gridToWorld(previewCell)`, `:229` 선택 링 world 배치 (ghost 그룹, 월드 공간) | **자동 추종** — 고스트·링은 그리드 타일(월드)에 핀. 회전해도 타일 위 고정. 픽킹이 라이브라 다음 `input:move`에 새 방위 기준으로 셀 재산출 | 무변 |
+| **worldToScreen/cellToScreen 디버그 훅**(main §10.2) | `main.js:274~287` — 호출 시 라이브 카메라로 `project()` | **자동 정합**(라이브) — 단 산출 좌표는 **호출 순간 포즈** 반영. 트윈 진행 중엔 프레임마다 이동 | 무변. playtester: 회전 트윈 정착 후 클릭 좌표 산출(§검증) |
+| **타워 패널 DOM 투영**(panel) | `panel.js:170` `positionNear`는 **show/upgraded 시점에만** `worldToScreen` 호출 — 매 프레임 재투영 안 함 | **스테일** — 회전(및 줌)으로 타워 화면 위치가 이동해도 패널이 따라가지 않음(선택 이후 고정) | **개정** — `repositionPanel()` 신설, main이 매 프레임 호출(가시 시에만 재투영). 줌 드리프트도 동시 해소 |
+
+**파괴 시나리오 검증 항목(QA·playtester 정의):**
+1. **회전 연타:** 좌/우 버튼 빠르게 N회 → `azimuthStep` 누적, 트윈이 최종 방위로 수렴. 상태 무한 증가 없음(step 정수, 표시 각 mod 360). 크래시·픽킹 desync 없음.
+2. **회전 중 배치:** 트윈 진행 중 상점 타워 선택→고스트가 월드 타일 추종·픽킹 라이브 정합 확인. 트윈 중 `ui:build-requested`(grid 좌표, 카메라 무관)로 정확한 셀 건설. 회전이 배치 모드를 취소하지 않음.
+3. **회전 중 배치 확정·업그레이드·판매:** 각 이벤트 페이로드는 grid/towerId(카메라 무관) → 회전 무영향 확인.
+4. **회전+보스 셰이크 동시:** 보스 스폰 셰이크 중 회전 연타 → 카메라 위치가 `베이스(회전)+셰이크`로 합성, 발산·튐 없음(§5.2.b).
+5. **회전 중 패널 개방:** 타워 선택 후 회전 → 패널이 타워를 따라 이동(`repositionPanel`), 스테일 없음. 회전 후 업그레이드/판매 버튼 히트 정합.
+6. **4방위 프레이밍·그림자:** 4방위 각각 15×10 전 필드 프레임 유지, 그림자 방향 월드 고정(회전해도 일관).
 
 ### 5.3 조명 (`scene/lights.js`, engine-dev)
 - HemisphereLight(하늘/바닥 앰비언트) + DirectionalLight(태양, **유일 그림자 캐스터**, PCFSoftShadowMap, 맵 전체 덮는 shadow camera). 추가 광원은 성능 계측 후에만.
@@ -300,10 +336,11 @@ const STEP = 1/60;
 
 ---
 
-## 6. 이벤트 계약 표 (②) — 총 43종 (원본 계승). 신규 0, **변경 7(좌표 x,y→x,z)**
+## 6. 이벤트 계약 표 (②) — 총 44종 (원본 43 계승 + 3D 신규 1). **변경 7(좌표 x,y→x,z)**
 
 이벤트 이름 `도메인:kebab-case`. 페이로드는 **문자 단위로** 이 표를 따른다. 추가·변경은 architect 승인 후 이 표에 먼저 반영.
-**3D 변경 원칙:** 위치 담는 페이로드는 `{x, z}` 월드 좌표(픽셀 `x,y` 아님). 아래 표에서 **★**는 원본 `x,y`→`x,z` 변경 이벤트.
+**3D 변경 원칙:** 위치 담는 페이로드는 `{x, z}` 월드 좌표(픽셀 `x,y` 아님). 아래 표에서 **★**는 원본 `x,y`→`x,z` 변경 이벤트, **⊕**는 3D 신규 이벤트.
+**3D 신규(1종, v1.2):** `ui:camera-rotate`(§6.7) — 카메라 방위각 스냅 회전. 순수 뷰 제어(로직·규칙 무영향).
 
 ### 6.1 게임 흐름 (5)
 | 이벤트 | 페이로드 | 발행 | 구독 |
@@ -356,12 +393,15 @@ const STEP = 1/60;
 | `gold:changed` | `{gold, delta}` | systems/economy | ui/hud·shop·panel |
 | `lives:changed` | `{lives, delta}` | systems/economy | main, ui/hud, fx, audio |
 
-### 6.7 컨트롤 (3)
+### 6.7 컨트롤 (4)
 | 이벤트 | 페이로드 | 발행 | 구독 |
 |---|---|---|---|
 | `ui:speed-changed` | `{multiplier}` (1\|2) | ui/hud | main→loop.setSpeed, audio |
 | `ui:mute-changed` | `{muted}` | ui/hud | audio |
 | `ui:error` | `{reason:'gold'\|'placement'\|'max-level'}` | ui | audio |
+| ⊕`ui:camera-rotate` | `{dir:-1\|1}` (-1=좌, 1=우) | ui/hud | main→camera.rotate(dir) |
+
+- `ui:camera-rotate`는 **뷰 제어 전용**(로직·sim·밸런스 무영향). main이 구독해 `scene/camera.rotate(dir)`로 라우팅(§6.7 `ui:speed-changed`와 동일 패턴 — hud 발행, main 경유 대상 모듈 API 호출). 방위각 90° 스냅·트윈·연타 누적 규격은 §5.2.a. audio가 회전 클릭 SFX를 원하면 추가 구독 가능(선택 — 신규 이벤트 아님).
 
 ### 6.8 입력 (3) — core/input이 Pointer Events를 레이캐스트 지면 픽킹으로 변환
 | 이벤트 | 페이로드 | 발행 | 구독 |
@@ -487,7 +527,7 @@ const STEP = 1/60;
 | 셀렉터 | 역할 |
 |---|---|
 | `#app` | 전체 래퍼(세로 스택) |
-| `#hud` | 상단 바. 내부: `#hud-gold`·`#hud-lives`·`#hud-wave`·`#hud-score`·`#hud-countdown`·`#btn-wave-start`·`#btn-speed`·`#btn-mute`·`#btn-to-stages`(선택) |
+| `#hud` | 상단 바. 내부: `#hud-gold`·`#hud-lives`·`#hud-wave`·`#hud-score`·`#hud-countdown`·`#btn-wave-start`·`#btn-speed`·`#btn-mute`·`#btn-rotate-left`·`#btn-rotate-right`·`#btn-to-stages`(선택) |
 | `#stage` | 3D 캔버스 + 오버레이 relative 컨테이너 |
 | `#game-canvas` | three WebGLRenderer 타깃(반응형, 고정 크기 없음) |
 | `#shop` | 하단 상점. `.shop-item[data-tower="arrow\|cannon\|frost\|arcane"]`, 비활성 `disabled` |
@@ -499,6 +539,7 @@ const STEP = 1/60;
 | 공통 | 숨김 `.hidden` 토글 |
 
 - 원본 index.html DOM ID 계승 + 3D 차분: `#game-canvas`는 고정 width/height 제거(three가 반응형 설정). `#hud-score`·`#screen-stage-select`·`#btn-next-victory`·`#btn-stages-*` 계승.
+- **v1.2 신설:** `#btn-rotate-left`·`#btn-rotate-right`(#hud 내부). **DOM 요소는 architect가 index.html에 배치**(빈 콘텐츠). **라벨·아이콘·스타일·클릭 핸들러(`ui:camera-rotate` 발행)는 ui-dev 소유**(§9 관례 — ID 고정·내부 ui-dev). 핸들러 규약: 좌 → `emit('ui:camera-rotate',{dir:-1})`, 우 → `{dir:1}`.
 
 ---
 
@@ -534,6 +575,7 @@ const STEP = 1/60;
 |---|---|---|---|
 | v1.0 | 2026-07-19 | 3D 리뉴얼 최초 계약. 원본 v4(5스테이지·점수·Lv3 메커니즘) 계승. **단위 환산 1/64 확정**(team-lead "1/48" 착오 정정 — 원본 64px). 좌표 `{x,z}` XZ 평면. 이벤트 43종 계승(신규 0·좌표 변경 7). GLB 36키·필수 클립 29. 로직·뷰 분리 제1 불변식. 이식 지도(그대로 16·로직 13·신규 13). scene/view 계층 신설, tilemap→mapview·entities draw→entityview. | 전원 |
 | v1.1 (판정 D2) | 2026-07-19 | **바닥 타일 프루닝** — qa-engineer 제기(map #3 검증: mapview buildFloor가 프로시저럴 InstancedMesh 전용, tile_* 9키 소비자 0). 판정: 프로시저럴 바닥 정식 승인, tile_* 9키 제거(GLB 36→27), core/assets tile_* 폴백 분기 제거, asset-modeler 타일 스코프 제외. 근거: 드로우콜 예산·건설 가부 가독성·AC 무강제·flat-shaded census(§4.4). GLB=실루엣 개별 오브젝트 원칙 확립. 필수 클립 29 불변. | **asset-modeler**(타일 스코프 제외 — GLB 27키만), **engine-dev**(core/assets tile_* 폴백 제거), **map-designer**(mapview 바닥 flat-shaded·팔레트 락 확인 — AC-32), **qa-engineer**(census 기준 27키) |
+| v1.2 | 2026-07-20 | **맵 좌우 회전 버튼** — team-lead 제기(사용자 기능 요청). AC-28 "고정·회전 없음"→**방위각 90° 스냅 회전 좌/우**(연출 트윈 ~0.3s) 개정. 앙각·거리·줌 불변, 자유 궤도·팬 금지, 조명·그림자 월드 고정. 이벤트 신규 1종 `ui:camera-rotate {dir:-1\|1}`(hud 발행→main→camera.rotate) — 43→**44종**. DOM `#btn-rotate-left`·`#btn-rotate-right`(architect가 index.html 배치). 카메라 **단일 기록자 원칙** 신불변식 + 셰이크 가산 델타 합성 규약(§5.2.b). 영향 분석(§5.2.c): 픽킹·HP바 빌보드·placement 고스트·디버그 투영 훅은 **라이브 카메라 폴링/월드 앵커라 자동 정합(무변)**, DOM 패널 투영만 스테일→`repositionPanel()` 매 프레임 개정. 파괴 시나리오 6종 정의. **로직·sim·밸런스·데이터 무영향**(순수 뷰 제어 — sim 게이트 재실행 불요). | **engine-dev**(scene/camera: `rotate(dir)`·`update(dt)` 신설, `zoom` applyPose 제거→update 일원화, 델타 합성 / main: `ui:camera-rotate`→rotate 배선, frameRender 최선두 `camera.update(realDt)`, `repositionPanel` 매 프레임 호출), **ui-dev**(hud: 두 버튼 라벨·스타일·`ui:camera-rotate` 발행 / panel: `repositionPanel()` export), **qa-engineer·playtester**(§5.2.c 파괴 시나리오 6종 + 4방위 프레이밍/그림자 검증), **fx-dev**(무변 — applyShake 유지. 회전+셰이크 동시 합성만 검증 참여) |
 
 **미해결/후속 확인 사항 (game-director·team-lead 회신 요망):**
 - **단위 환산 1/64 확정** — team-lead 지시는 "1/48"이었으나 원본이 64px/타일이고 "1타일=1unit"이 확정이라 1/64가 유일 정합. wave-balancer는 1/64로 진행하되, sim exit 0(밸런스 불변)이 최종 검증. 이의 있으면 회신 전까지 data 환산만 보류 가능.

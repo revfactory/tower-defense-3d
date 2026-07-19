@@ -180,6 +180,15 @@ function positionNear(tower) {
   panelEl.style.top = `${top}px`;
 }
 
+/**
+ * 표시 중인 패널을 현재 카메라 기준으로 재투영(§5.2.c v1.2 — 회전·줌 시 스테일 해소).
+ * main이 매 프레임 호출 — 가시 상태일 때만 동작(비가시 시 no-op, 비용 0에 수렴).
+ */
+export function repositionPanel() {
+  if (!current || !panelEl || panelEl.classList.contains('hidden')) return;
+  positionNear(current);
+}
+
 function show(tower) {
   current = tower;
   panelEl.classList.remove('hidden');

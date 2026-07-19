@@ -49,7 +49,7 @@ import { initFloaters, updateFloaters, syncFloaters } from './fx/floaters.js';
 
 import { initHud } from './ui/hud.js';
 import { initShop } from './ui/shop.js';
-import { initPanel } from './ui/panel.js';
+import { initPanel, repositionPanel } from './ui/panel.js';
 import { initScreens } from './ui/screens.js';
 import { initStageSelect } from './ui/stageselect.js';
 import { initPlacement } from './ui/placement.js';
@@ -224,10 +224,12 @@ function frameRender() {
   const now = performance.now();
   const realDt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
+  camera.update(realDt); // §5.2 v1.2 — 회전 트윈·포즈 기록(단일 기록자). syncs·render 이전 최선두.
   const dtScaled = state === 'paused' ? 0 : realDt * getSpeed(); // 믹서/트윈용(시각 전용)
   for (const fn of runtime.syncs) {
     try { fn(dtScaled); } catch (err) { console.error('[main] sync 콜백 예외(격리):', err); }
   }
+  try { repositionPanel?.(); } catch (err) { console.error('[main] 패널 재투영 예외(격리):', err); } // 회전·줌 스테일 해소(§5.2.c)
   renderScene(camera.getCamera());
 }
 
@@ -238,6 +240,7 @@ function wireOrchestration() {
   on('ui:stage-selected', (p) => enterStage((p && p.stageIndex) || 0));
   on('ui:restart-requested', () => enterStage(stageIndex));       // 현재 스테이지 재진입
   on('ui:speed-changed', (p) => setSpeed((p && p.multiplier) || 1)); // §6.7 → loop.setSpeed
+  on('ui:camera-rotate', (p) => camera.rotate((p && p.dir) === -1 ? -1 : 1)); // §6.7 v1.2 → 90° 스냅 회전
 
   on('wave:started', (p) => {
     waveReached = (p && p.index) || waveReached;
