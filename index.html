@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>크리스탈 가드 3D — Crystal Guard 3D</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="stylesheet" href="css/style.css">
+
+  <!--
+    Three.js 벤더링 + import map (td3d-code-standards 기술 스택 원칙).
+    - three          → 벤더링한 코어 (engine-dev가 vendor/에 배치, 첫 줄 버전 주석)
+    - three/addons/  → GLTFLoader·SkeletonUtils 등 (내부에서 from 'three' import → import map 필수)
+    CDN import 금지(오프라인·Pages 안정성). 모든 경로 상대 경로(선행 / 금지 — §배포 계약).
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.min.js",
+      "three/addons/": "./vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!--
+    DOM ID 계약: _workspace/02_architect_architecture.md §DOM ID 계약.
+    아래 컨테이너의 ID·data 속성은 고정(playtester/qa 셀렉터 진입점). 내부 구성은 ui-dev 소유.
+    3D 씬은 #game-canvas에 렌더된다(three WebGLRenderer). HUD·상점·패널·화면은 DOM 오버레이,
+    배치 고스트·사거리 링은 3D 씬의 'ghost' 그룹(ui-dev) — 계약 §씬 그래프 소유권.
+  -->
+  <div id="app">
+    <header id="hud">
+      <span id="hud-gold"></span>
+      <span id="hud-lives"></span>
+      <span id="hud-wave"></span>
+      <span id="hud-score"></span>
+      <span id="hud-countdown"></span>
+      <button id="btn-wave-start" type="button"></button>
+      <button id="btn-speed" type="button"></button>
+      <button id="btn-mute" type="button"></button>
+      <button id="btn-to-stages" type="button" class="hidden"></button>
+    </header>
+
+    <div id="stage">
+      <!-- 3D 렌더 타깃. 크기는 scene/renderer가 #stage에 맞춰 반응형 설정(고정 width/height 없음). -->
+      <canvas id="game-canvas"></canvas>
+
+      <div id="tower-panel" class="hidden">
+        <button id="btn-upgrade" type="button"></button>
+        <button id="btn-sell" type="button"></button>
+      </div>
+      <button id="btn-cancel-placement" class="hidden" type="button">배치 취소</button>
+
+      <div id="screen-title" class="screen">
+        <button id="btn-start" type="button">게임 시작</button>
+      </div>
+      <div id="screen-stage-select" class="screen hidden"></div>
+      <div id="screen-victory" class="screen hidden">
+        <button id="btn-restart-victory" type="button">다시 하기</button>
+        <button id="btn-next-victory" type="button" class="hidden">다음 스테이지</button>
+        <button id="btn-stages-victory" type="button">스테이지 선택</button>
+      </div>
+      <div id="screen-defeat" class="screen hidden">
+        <button id="btn-restart-defeat" type="button">다시 하기</button>
+        <button id="btn-stages-defeat" type="button">스테이지 선택</button>
+      </div>
+    </div>
+
+    <footer id="shop">
+      <button class="shop-item" data-tower="arrow" type="button"></button>
+      <button class="shop-item" data-tower="cannon" type="button"></button>
+      <button class="shop-item" data-tower="frost" type="button"></button>
+      <button class="shop-item" data-tower="arcane" type="button"></button>
+    </footer>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
