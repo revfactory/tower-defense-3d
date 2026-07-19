@@ -178,9 +178,8 @@ export function initScreens() {
     actions.className = 'result-actions';
     victoryEl.insertBefore(actions, btnRestartV);
 
-    btnNextVictory = document.createElement('button');
-    btnNextVictory.type = 'button';
-    btnNextVictory.id = 'btn-next-victory';
+    // 정적 #btn-next-victory(§9) 재사용 — 같은 ID 중복 생성 금지(스테이지 버튼과 동일 패턴)
+    btnNextVictory = document.getElementById('btn-next-victory');
     btnNextVictory.className = 'btn-primary hidden';
     btnNextVictory.textContent = '다음 스테이지 →';
     btnNextVictory.addEventListener('click', () => {
@@ -188,9 +187,9 @@ export function initScreens() {
       if (Number.isInteger(idx)) emit('ui:stage-selected', { stageIndex: idx });
     });
 
-    const btnStagesV = document.createElement('button');
-    btnStagesV.type = 'button';
-    btnStagesV.id = 'btn-stages-victory';
+    // 정적 #btn-stages-victory(§9)를 재사용해 액션 행으로 이동 — 같은 ID 중복 생성 금지
+    // (기존: createElement로 중복 생성 → 죽은 정적 버튼이 별도 노출되던 P3-1의 근원)
+    const btnStagesV = document.getElementById('btn-stages-victory');
     btnStagesV.textContent = '스테이지 선택';
     btnStagesV.addEventListener('click', () => emit('ui:stage-select-requested', {}));
 
@@ -213,9 +212,8 @@ export function initScreens() {
     actions.className = 'result-actions';
     defeatEl.insertBefore(actions, btnRestartD);
 
-    const btnStagesD = document.createElement('button');
-    btnStagesD.type = 'button';
-    btnStagesD.id = 'btn-stages-defeat';
+    // 정적 #btn-stages-defeat(§9) 재사용 — 승리 화면과 동일한 중복 제거
+    const btnStagesD = document.getElementById('btn-stages-defeat');
     btnStagesD.textContent = '스테이지 선택';
     btnStagesD.addEventListener('click', () => emit('ui:stage-select-requested', {}));
 
@@ -238,6 +236,10 @@ export function initScreens() {
     lastRecord = null;
     hideAll();
   });
+
+  // 스테이지 선택 화면 전환 — 승리/패배 오버레이(딤 포함)를 즉시 걷는다.
+  // 기존엔 game:started에서만 숨겨서, 결과 화면→스테이지 선택 경로에서 딤이 잔존했다(버그 수정).
+  on('ui:stage-select-requested', () => hideAll());
 
   // 점수 확정/최고기록 — game:won/over보다 먼저 도달. 캐시만, 렌더는 결과 화면에서.
   on('score:finalized', (p) => {
