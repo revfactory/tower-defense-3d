@@ -148,17 +148,28 @@ def _unwrap_slots(meshes, margin=0.02):
 
 # ══════════════════════════ 스킨 노드 ══════════════════════════
 
-_PATTERN_KEYS = {
-    "wood": ("wood", "plank", "beam", "haft", "shaft"),
-    "stone": ("rock", "stone", "brick", "base", "golem", "cliff"),
-    "metal": ("metal", "steel", "iron", "blade", "tip", "arrow"),
-}
+# 머티리얼 이름 → 재질 패턴. 전 에셋 45종 머티리얼 이름을 실조사해 만든 표(2026-07-31).
+# 순서가 우선순위다 — 먼저 매칭되는 항목이 이긴다(예: 'darkstone'은 stone, 'steeldk'는 metal).
+_PATTERN_KEYS = (
+    ("glow", ("glow", "core", "ember", "lava", "eye", "goalcry", "arcbolt", "orbcore",
+              "fl_gold", "fl_danger", "fl_crystal", "cavedark", "blk")),
+    ("crystal", ("ice", "cry", "crystal", "orb", "gem")),
+    ("wood", ("wood", "plank", "beam", "haft", "hilt", "shaft")),
+    ("metal", ("metal", "steel", "iron", "bronze", "blade", "tip", "arrow", "armor", "plate")),
+    ("stone", ("rock", "stone", "brick", "golem", "cliff", "tusk")),
+    ("foliage", ("grass", "leaf", "bush", "moss")),
+    ("hide", ("gob", "orc", "wasp", "hide", "skin", "flesh")),
+)
 
 
 def guess_pattern(mat_name):
-    """머티리얼 이름으로 재질 패턴을 추정. 못 찾으면 'none'(패턴 없이 AO·노이즈만)."""
+    """머티리얼 이름으로 재질 패턴을 추정. 못 찾으면 'none'.
+
+    'glow'는 **의도적으로 텍스처를 얹지 않는 분류**다 — 발광부(코어·용암·눈·수정 광채)에 무늬를 씌우면
+    시그니처 색이 탁해지고 게임에서 "빛나는 부분"이라는 신호가 죽는다. 깨끗한 단색이 정보다.
+    """
     nm = (mat_name or "").lower()
-    for pat, keys in _PATTERN_KEYS.items():
+    for pat, keys in _PATTERN_KEYS:
         if any(k in nm for k in keys):
             return pat
     return "none"
@@ -197,7 +208,7 @@ def apply_skin(meshes, style="A", ao=0.60, ao_dist=0.5, edge=0.30, noise=0.14, t
 
 
 def _skin_material(mat, ao, ao_dist, edge, noise, top, pattern, grad=0.0, height=None,
-                   tex_img=None, tex_scale=1.6, tex_strength=0.55, tex_mode="value"):
+                   tex_img=None, tex_scale=1.6, tex_strength=0.55, tex_mode="value", tex_mean=None):
     nt = mat.node_tree
     bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if not bsdf:
@@ -317,7 +328,29 @@ def _skin_material(mat, ao, ao_dist, edge, noise, top, pattern, grad=0.0, height
         nt.links.new(tex.inputs["Vector"], mp.outputs["Vector"])
         if tex_mode == "color":
             color_src = tex.outputs["Color"]
-        else:  # value — 텍스처를 명암 변조로만 사용해 팔레트 hex를 그대로 지킨다
+        elif tex_mode == "detail":
+            # 디테일 전사 — 텍스처를 자기 평균색으로 나눠 1 주변으로 재중심화한 뒤 팔레트 색에 곱한다.
+            # 무늬(명암 + 상대적 색 변화)는 그대로 오고 **색상(hue)은 팔레트가 지배한다**.
+            # 45종 머티리얼이 청동·수정·초록 등 제각각인 전량 롤아웃에서 color 모드를 못 쓰는 이유가 이것이다.
+            mean = tex_mean or (0.5, 0.5, 0.5)
+            div = nt.nodes.new("ShaderNodeVectorMath")
+            div.operation = "DIVIDE"
+            div.location = (-950, -150)
+            nt.links.new(div.inputs[0], tex.outputs["Color"])
+            div.inputs[1].default_value = mean
+            lerp = nt.nodes.new("ShaderNodeVectorMath")
+            lerp.operation = "MULTIPLY_ADD"  # t*strength + (1-strength)
+            lerp.location = (-800, -150)
+            nt.links.new(lerp.inputs[0], div.outputs["Vector"])
+            lerp.inputs[1].default_value = (tex_strength,) * 3
+            lerp.inputs[2].default_value = (1.0 - tex_strength,) * 3
+            mulc = nt.nodes.new("ShaderNodeVectorMath")
+            mulc.operation = "MULTIPLY"
+            mulc.location = (-620, 0)
+            nt.links.new(mulc.inputs[0], rgb.outputs[0])
+            nt.links.new(mulc.inputs[1], lerp.outputs["Vector"])
+            color_src = mulc.outputs["Vector"]
+        else:  # value — 텍스처를 흑백 명암 변조로만 사용 (색 변화까지 버린다)
             bw = nt.nodes.new("ShaderNodeRGBToBW")
             bw.location = (-950, -150)
             nt.links.new(bw.inputs[0], tex.outputs["Color"])
@@ -368,6 +401,24 @@ def _pattern_socket(nt, pattern):
     return m.outputs[0]
 
 
+_MEAN_CACHE = {}
+
+
+def image_mean(img):
+    """이미지 평균 RGB(선형). detail 모드에서 텍스처를 1 주변으로 재중심화하는 제수."""
+    key = img.name
+    if key in _MEAN_CACHE:
+        return _MEAN_CACHE[key]
+    import numpy as np
+    a = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(a)
+    a = a.reshape(-1, 4)[:, :3]
+    m = tuple(float(max(0.02, v)) for v in a.mean(axis=0))
+    _MEAN_CACHE[key] = m
+    print("   mean", key, tuple(round(v, 3) for v in m))
+    return m
+
+
 def apply_skin_textured(meshes, tex_map, scale=1.6, strength=0.55, mode="value",
                         ao=0.45, ao_dist=0.5, edge=0.20, grad=0.32, height=None):
     """시안 E — 외부 이미지(생성 텍스처 등)를 재질별로 얹고 아틀라스에 굽는다.
@@ -378,9 +429,10 @@ def apply_skin_textured(meshes, tex_map, scale=1.6, strength=0.55, mode="value",
     ※ 소스 이미지는 GLB에 실리지 않는다. 최종 산출물은 구워진 아틀라스 1장뿐이므로 소스는 1024든 2048이든
       런타임 비용이 0이다. 생성 텍스처를 쓰는 근거가 이것이다.
     """
-    imgs = {}
+    imgs, means = {}, {}
     for k, p in (tex_map or {}).items():
         imgs[k] = bpy.data.images.load(p, check_existing=True)
+        means[k] = image_mean(imgs[k])
     if grad > 0 and height is None:
         height = _asset_height(meshes)
     done, used = 0, {}
@@ -390,10 +442,15 @@ def apply_skin_textured(meshes, tex_map, scale=1.6, strength=0.55, mode="value",
             if not m or not m.use_nodes:
                 continue
             pat = guess_pattern(m.name)
-            img = imgs.get(pat) or imgs.get("none")
+            if pat == "glow":
+                # 발광부는 스킨도 아틀라스 병합도 하지 않는다 — collapse_to_atlas가 이 분류를 보존한다.
+                used[m.name] = (pat, "(보존)")
+                continue
+            img = imgs.get(pat)  # 매칭 없으면 텍스처 없이 AO·그라디언트만
             _skin_material(m, ao, ao_dist, edge, 0.0, 0.0, "none", grad, height,
-                           tex_img=img, tex_scale=scale, tex_strength=strength, tex_mode=mode)
-            used[m.name] = (pat, img.name if img else None)
+                           tex_img=img, tex_scale=scale, tex_strength=strength, tex_mode=mode,
+                           tex_mean=means.get(pat))
+            used[m.name] = (pat, img.name if img else "-")
             done += 1
     print("apply_skin_textured | materials:", done, "| mode", mode, "| scale", scale,
           "| strength", strength, "| grad", grad)
@@ -530,8 +587,14 @@ def atlas_variance(img):
     return v
 
 
-def collapse_to_atlas(meshes, img, roughness=0.75, name="skin_mat"):
-    """파츠 머티리얼 전부를 아틀라스 참조 단일 머티리얼로 교체(에셋당 머티리얼 1개 규격)."""
+def collapse_to_atlas(meshes, img, roughness=0.75, name="skin_mat", keep_glow=True):
+    """비발광 파츠 머티리얼을 아틀라스 참조 단일 머티리얼로 교체.
+
+    ※ **발광 머티리얼은 보존한다**(실측 사고 2026-07-31): 전부 병합하면 emissiveFactor·emissiveStrength가
+      통째로 사라져 Lv3 광채·수정 발광·적 눈빛이 죽는다. 베이크(DIFFUSE/COLOR)는 발광을 담지 않으므로
+      아틀라스로는 복원되지 않는다. 슬롯 목록과 순서는 그대로 두고 **슬롯의 머티리얼만 교체**해야
+      폴리곤의 material_index가 어긋나지 않는다(슬롯을 지우면 파츠 색이 뒤섞인다).
+    """
     mat = bpy.data.materials.get(name)
     if mat:
         bpy.data.materials.remove(mat)
@@ -545,10 +608,18 @@ def collapse_to_atlas(meshes, img, roughness=0.75, name="skin_mat"):
     nt.links.new(bsdf.inputs["Base Color"], tex.outputs["Color"])
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = 0.0
+    kept = []
     for o in meshes:
-        o.data.materials.clear()
-        o.data.materials.append(mat)
-    print("collapsed to atlas material:", name, "| objects:", len(meshes))
+        for slot in o.material_slots:
+            m = slot.material
+            if not m:
+                continue
+            if keep_glow and guess_pattern(m.name) == "glow":
+                kept.append(m.name)
+                continue
+            slot.material = mat
+    print("collapsed to atlas material:", name, "| objects:", len(meshes),
+          "| 발광 보존:", sorted(set(kept)) or "없음")
     return mat
 
 
@@ -673,6 +744,34 @@ def export_skinned(key, category, out_dir=None, suffix="", pack=True):
                               export_animations=True, export_apply=False)
     print("EXPORTED_SKIN", path, os.path.getsize(path), "bytes | clips:", clip_names(),
           "| tris:", tri_count())
+    return path
+
+
+def skin_asset(key, category, tex_map, size=256, scale=1.2, strength=0.85, mode="detail",
+               ao=0.45, ao_dist=0.5, edge=0.20, grad=0.32, icon=False, out_dir=None, suffix=""):
+    """키 1개에 대한 스킨 전 사이클(롤아웃 단위). 리셋→임포트→UV→스킨→베이크→치환→export.
+
+    out_dir 기본값은 `assets/models/{category}` — 즉 **원본을 덮어쓴다**. 승인 전에는 out_dir=PILOT_DIR을 준다.
+    소스는 import_asset이 models_pre_skin 백업을 자동 우선 선택하므로, 재실행해도 이중 베이크가 나지 않는다.
+    """
+    reset_scene()
+    meshes = import_asset(key, category)
+    if not meshes:
+        print("SKIP(no mesh)", key)
+        return None
+    before = clip_names()
+    unwrap_atlas(meshes, margin=0.03)
+    apply_skin_textured(meshes, tex_map, scale=scale, strength=strength, mode=mode,
+                        ao=ao, ao_dist=ao_dist, edge=edge, grad=grad)
+    img = bake_atlas(meshes, size=size, samples=24, name=f"atlas_{key}")
+    collapse_to_atlas(meshes, img, roughness=0.8)
+    if icon:
+        render_icon(key)
+    restore_nla()
+    path = export_skinned(key, category, out_dir=out_dir, suffix=suffix)
+    after = clip_names()
+    if set(before) != set(after):
+        print("!! CLIP MISMATCH", key, before, "->", after)
     return path
 
 

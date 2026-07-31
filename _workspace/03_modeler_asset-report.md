@@ -156,3 +156,27 @@
 
 **현재 적용:** `assets/models/towers/tower_arrow_lv1.glb` = E3s(107KB), 아이콘 재렌더 완료. 게임 로드 27키 성공·폴백 0·콘솔 에러 0.
 **비교 시트:** `_workspace/shots/COMPARE_gentex.png`(근접 5종), `COMPARE_final.png`(게임 1x/2.75x + 아이콘)
+
+### [증분 3] 전량 롤아웃 (G3~G4) — 23키
+
+채택 시안: **E `mode='detail'`** — 생성 텍스처의 무늬만 쓰고 색상은 팔레트가 지배(텍스처를 자기 평균색으로 나눠 1 주변으로 재중심화 후 팔레트 색에 곱함). 전 에셋 45종 머티리얼이 청동·수정·초록 등 제각각이라 `mode='color'`는 전량 적용 불가.
+
+| 카테고리 | 키 | 텍스처 배율 | 아이콘 | 결과 |
+|---|---|---|---|---|
+| 타워 | 12 | scale 1.2 | 12장 재렌더 | 66~104KB/키 |
+| 적 | 5 | scale 1.6 | — | 103~122KB/키 |
+| 장식 | 6 | scale 2.0 | — | 41~77KB/키 |
+| 투사체 | 4 | — | — | **의도적 제외**(화면상 10px 미만) |
+
+재질 매핑은 머티리얼 이름 기반(`guess_pattern`) — wood/stone/metal/foliage/hide/crystal + **glow(제외 분류)**.
+
+**롤아웃 중 적발한 결함 1건 (P1, 수정 완료)**
+- 증상: `collapse_to_atlas`가 발광 머티리얼까지 아틀라스로 병합 → `emissiveFactor`·`emissiveStrength`가 통째로 소실. cannon_lv3 `ember`(강도 5)가 첫 배치에서 사라졌다.
+- 영향 범위: Lv3 광채(ember/arcglow/arccore/frostcore), goal_crystal 발광, 적 눈빛(eye/redeye), 골렘 lava — 게임의 시그니처 연출 전부.
+- 원인: 베이크(DIFFUSE/COLOR)는 발광을 담지 않으므로 아틀라스로 복원되지 않는다.
+- 수정: glow 분류 머티리얼은 스킨·병합에서 제외하고 원본 머티리얼을 슬롯에 보존. 슬롯 목록·순서는 유지하고 머티리얼만 교체(폴리곤 material_index 보호). 첫 배치 6키 재작업.
+- 재발 방지: QA A-5에 3b(발광 보존) 항목 신설 — 스크린샷 육안으로는 놓치기 쉬워 GLB 파싱으로 검증한다.
+
+**게이트 결과(23키 전수)**: 클립 이름 집합 원본과 동일 ✔ / 노드 이름 동일 ✔ / 텍스처 임베드·외부 참조 0 ✔ / 발광 수 원본 이상 ✔ / 키당 증가분 ≤200KB ✔
+**총량**: 0.69MB → **2.01MB** (상한 6MB)
+**게임 검증**: 타워 4종 배치 + 웨이브 1 진행, 로드 27키 성공·폴백 0·콘솔 에러 0(favicon 404 제외). `_workspace/shots/rollout_ingame.png`, `COMPARE_rollout.png`
