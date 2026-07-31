@@ -59,6 +59,33 @@ for (const f of process.argv.slice(1)) {
 
 출력을 매니페스트 선언과 diff한다. 클립 누락은 P2(절차 트윈 강등으로 동작은 함), 메쉬 0개·파싱 실패는 P1.
 
+### A-5. 스킨 적용 GLB 게이트 (텍스처 패스 이후에만)
+
+스킨(`td3d-texture-skin`) 적용본은 **원본과 대조**해서 검증한다. 좋아 보이는지가 아니라 **잃은 것이 없는지**를 본다 — 스킨 패스의 실패 모드는 "안 예쁨"이 아니라 "클립·노드 이름 유실"이다.
+
+```bash
+# 원본(백업)과 스킨본을 같은 스크립트로 파싱해 diff
+node -e "
+const fs=require('fs');
+for (const f of process.argv.slice(1)) {
+  const b=fs.readFileSync(f); const len=b.readUInt32LE(12);
+  const j=JSON.parse(b.slice(20,20+len).toString());
+  console.log(f, '| clips:', (j.animations||[]).map(a=>a.name).sort().join(',')||'(none)',
+    '| nodes:', (j.nodes||[]).map(n=>n.name).sort().join(','),
+    '| images:', (j.images||[]).length, '| mats:', (j.materials||[]).length);
+}" assets/models_pre_skin/towers/tower_arrow_lv1.glb assets/models/towers/tower_arrow_lv1.glb
+```
+
+| # | 항목 | 합격 기준 | 심각도 |
+|---|---|---|---|
+| 1 | 클립 이름 집합 | 원본과 **완전 동일** (매니페스트 clips[]와도 일치) | P1 — 애니메이션 사망 |
+| 2 | 노드 이름 집합 | 원본과 동일. `*_turret`·`*_base`·`*_anim` 보존, `.001` 접미사 오염 없음 | P1 — 조준 노드 탐색 실패 |
+| 3 | 텍스처 임베드 | `images ≥ 1`, GLB 외부 파일 참조 0 (시안 C는 images 0이 정상) | P1 — 로드 시 텍스처 누락 |
+| 4 | 용량 | 키당 증가분 ≤ 200KB, `assets/models/` 총합 ≤ 6MB (`du -sh`) | P2 — 로딩 지연 |
+| 5 | 콘솔 | 브라우저 로드 시 텍스처/GLB 경고 0건 | P2 |
+
+시안 C(머티리얼 강화)는 텍스처가 없으므로 3번을 "images 0 + mats 유지"로 판정한다.
+
 ### A-4. 리포트 형식
 
 `_workspace/05_qa_report.md`에 증분 추가:

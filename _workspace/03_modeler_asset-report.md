@@ -103,3 +103,56 @@
 - **파이프라인 이슈 해결**: Blender 5.2 슬롯 액션 시스템에서 `action.fcurves` 폐지 → `layers/strips/channelbags` 경유로 fcurve 접근하도록 툴킷 대응. 클립은 파츠별 액션→NLA 트랙(클립명) push down 후 `export_animation_mode='NLA_TRACKS'`로 병합 export.
 - **강등 0건**: 클립 제작 실패로 정적 강등된 에셋 없음. 전 필수 클립 정상 내장.
 - **재호출 시**: 특정 키/불량 판정 키만 재제작. 툴킷은 `scratchpad/td_kit.py`(assembler: finish_tower/finish_enemy/anim_rel 등). 스타일 전면 교체·팔레트 개정 시에만 전량 재제작.
+
+---
+
+## [증분 2026-07-31] 스킨 패스 G1 파일럿 — tower_arrow_lv1
+
+`td3d-texture-skin` 신설 후 첫 파일럿. 형태는 손대지 않고 표면만 얹었다(원본 GLB 재임포트 → UV 아틀라스 → Cycles 베이크 → 텍스처 임베드 재export).
+
+| 시안 | 기법 | GLB | 텍스처 | 머티리얼 | 클립 | 노드명 | 근접 체감 | 게임거리 체감 |
+|---|---|---|---|---|---|---|---|---|
+| ORIG | 단색 flat | 25KB | 0장 | 5 | attack,idle | 기준 | — | — |
+| A | AO+커브처+노이즈 | 194KB | 1장(512) | 1 | 보존 ✔ | 동일 ✔ | 미미 | **거의 없음** |
+| B | A+재질 패턴+상단광 | 216KB | 1장(512) | 1 | 보존 ✔ | 동일 ✔ | 뚜렷 | 미미 |
+| C | roughness 분리(텍스처 없음) | 25KB | 0장 | 5 | 보존 ✔ | 동일 ✔ | 약함 | 약함 |
+| **D** | B+대면적 높이 그라디언트 | 211KB | 1장(512) | 1 | 보존 ✔ | 동일 ✔ | **가장 뚜렷** | 약간 |
+| **D256** | D를 256px로 | **88KB** | 1장(256) | 1 | 보존 ✔ | 동일 ✔ | D와 육안 동일 | 약간 |
+
+### 판정 근거 (스크린샷)
+- `_workspace/shots/COMPARE_skin_pilot.png` — 근접 4종 + 게임 실화면 크롭(1x/2.5x)
+- `_workspace/shots/COMPARE_atlas_res.png` — 512 vs 256 아틀라스
+- `_workspace/shots/COMPARE_icon.png` — 상점 아이콘 256px (텍스처 수혜가 가장 큰 구간)
+
+### 실측 결론
+1. **디테일이 잘수록 축소에서 먼저 죽는다.** AO·커브처·노이즈는 게임 거리(에셋 세로 55~90px)에서 소멸. 살아남은 유일한 항은 대면적 명암(grad).
+2. **스킨의 실질 수혜 구간은 상점 아이콘·근접 연출**이고 플레이 화면 기여는 작다. 플레이 화면 퀄리티는 스킨보다 형태·색 블로킹·카메라가 지배한다.
+3. **256px이 규격.** 512 대비 육안 차이 없음, 용량 42%. 27키 전량 적용 추정 총량 ~2.7MB(상한 6MB).
+4. metallic은 0.25 이하로 묶는다 — 런타임에 환경맵이 없어 metallic이 높으면 오히려 어두워진다.
+
+### 게이트 (A-5) 결과
+전 시안 클립 `attack,idle` 보존, 노드 이름 원본 동일(`_base`/`_anim`/`_turret`), 텍스처 임베드(외부 참조 0), 브라우저 로드 27키 성공·폴백 0·콘솔 에러 0.
+
+### 현재 적용 상태
+- `assets/models/towers/tower_arrow_lv1.glb` = **D256 적용본**, 아이콘도 재렌더
+- 원본 백업: `assets/models_pre_skin/towers/tower_arrow_lv1.glb`, `assets/icons_pre_skin/tower_arrow_lv1.png`
+- 파일럿 산출: `_workspace/skin_pilot/tower_arrow_lv1_{A,B,C,D,D256}.glb`
+
+### [증분 2] 생성 텍스처 시안 E — codex-image 연계
+
+프로시저럴 노드로는 판자 이음매·석재 마모·리벳 같은 손그림 질감을 못 만든다. `codex-image` 스킬로 시임리스 재질 텍스처 3장(1024px: 목재·석재·금속, 팔레트 hex를 프롬프트에 명시)을 생성해 박스 프로젝션으로 얹고 아틀라스에 구웠다.
+
+| 시안 | 모드 | 아틀라스 | GLB | 근접 체감 | 게임거리 체감 |
+|---|---|---|---|---|---|
+| E | value(명암 변조) | 256 | 84KB | 약함 — 시안 D와 비슷 | 미미 |
+| E2 | value 강 | 512 | 225KB | 중간 | 미미 |
+| E3 | **color(생성 색 그대로)** | 512 | 289KB | **가장 뚜렷** | 약간 |
+| **E3s** | color | 256 | **107KB** | E3와 근접 | 약간 |
+
+- **소스 텍스처는 GLB에 안 실린다.** 1024 소스를 써도 최종은 구워진 256 아틀라스 1장. 생성 텍스처를 쓰는 근거.
+- **아틀라스 해상도가 디테일 상한**: 소스 1024 → 256 아틀라스에서 파츠당 40~60px. 큰 패턴으로 생성해야 살아남는다.
+- `mode='value'`는 팔레트를 100% 지키지만 체감이 프로시저럴과 비슷하다. `mode='color'`가 눈에 띄며, 팔레트는 **생성 프롬프트에 hex를 넣어** 소스 단계에서 지켰다.
+- 소스 3장은 `_workspace/skin_pilot/tex_{wood,stone,metal}.png`에 보관 — 27키 롤아웃에 그대로 재사용 가능(재생성 불필요).
+
+**현재 적용:** `assets/models/towers/tower_arrow_lv1.glb` = E3s(107KB), 아이콘 재렌더 완료. 게임 로드 27키 성공·폴백 0·콘솔 에러 0.
+**비교 시트:** `_workspace/shots/COMPARE_gentex.png`(근접 5종), `COMPARE_final.png`(게임 1x/2.75x + 아이콘)

@@ -1,6 +1,6 @@
 ---
 name: td3d-orchestrator
-description: "3D 타워 디펜스 제작 에이전트 팀(12명)을 조율하는 오케스트레이터. '3D 게임 만들어/리뉴얼해/빌드해', '타워 디펜스 3D 전환' 같은 초기 제작 요청은 물론, 후속 작업 — 게임 수정, 버그 수정, 밸런스/난이도 조정, 3D 모델/에셋 재생성·추가·퀄리티 향상, 블렌더 모델링, 애니메이션(클립/모션/변신 연출) 추가·개선, 카메라/조명/그림자 조정, 지형·맵 고도화, 이펙트/사운드 보완, UI 개선, 성능 최적화, 모바일 대응, GitHub Pages 배포, 웨이브/맵/스테이지 추가, 점수 시스템, 다시 실행, 재실행, 업데이트, 보완, 이전 결과 개선, 플레이테스트만 다시, QA만 다시 — 요청 시에도 반드시 이 스킬을 사용할 것. 단순 코드 질문은 직접 응답 가능."
+description: "3D 타워 디펜스 제작 에이전트 팀(12명)을 조율하는 오케스트레이터. '3D 게임 만들어/리뉴얼해/빌드해', '타워 디펜스 3D 전환' 같은 초기 제작 요청은 물론, 후속 작업 — 게임 수정, 버그 수정, 밸런스/난이도 조정, 3D 모델/에셋 재생성·추가·퀄리티 향상, 스킨/텍스처/재질 개선('밋밋해', '디테일 추가', '한 키만 먼저 적용해보고 전체 적용'), 블렌더 모델링, 애니메이션(클립/모션/변신 연출) 추가·개선, 카메라/조명/그림자 조정, 지형·맵 고도화, 이펙트/사운드 보완, UI 개선, 성능 최적화, 모바일 대응, GitHub Pages 배포, 웨이브/맵/스테이지 추가, 점수 시스템, 다시 실행, 재실행, 업데이트, 보완, 이전 결과 개선, 플레이테스트만 다시, QA만 다시 — 요청 시에도 반드시 이 스킬을 사용할 것. 단순 코드 질문은 직접 응답 가능."
 ---
 
 # TD3D Orchestrator — 3D 타워 디펜스 제작 총괄
@@ -27,7 +27,7 @@ description: "3D 타워 디펜스 제작 에이전트 팀(12명)을 조율하는
 |---|---|---|---|
 | game-director | 기획·승인 | — | `_workspace/01_director_gdd.md` |
 | system-architect | 계약·뼈대·이식 지도 | td3d-code-standards | `_workspace/02_architect_architecture.md`, `assets/manifest.js`, `index.html`, 뼈대 |
-| asset-modeler | 3D 모델 (Blender MCP) | td3d-blender-pipeline | `assets/models/**`, `assets/icons/**`, `_workspace/03_modeler_asset-report.md` |
+| asset-modeler | 3D 모델·스킨 (Blender MCP) | td3d-blender-pipeline(형태) / td3d-texture-skin(표면) | `assets/models/**`, `assets/icons/**`, `_workspace/03_modeler_asset-report.md` |
 | engine-dev | 코어·씬·통합 | td3d-code-standards | `src/core/*`, `src/scene/*`, `src/main.js`, `vendor/*` |
 | map-designer | 맵 로직·지형 뷰 | td3d-code-standards | `src/map/*`, `src/view/mapview.js`, `src/data/levels.js` |
 | entity-dev | 전투 로직·엔티티 뷰 | td3d-code-standards | `src/entities/*`, `src/systems/*`, `src/view/entityview.js` |
@@ -51,7 +51,8 @@ description: "3D 타워 디펜스 제작 에이전트 팀(12명)을 조율하는
 | 요청 유형 | 재호출 (model: "opus") | 후속 검증 |
 |---|---|---|
 | 밸런스/난이도 | wave-balancer | playtester 재테스트 |
-| 3D 모델 재생성/추가/퀄리티 | asset-modeler (키 변경 시 system-architect 먼저) | qa GLB 키·클립 검증 + playtester 육안 |
+| 3D 모델 재생성/추가 (형태) | asset-modeler (키 변경 시 system-architect 먼저) | qa GLB 키·클립 검증 + playtester 육안 |
+| **스킨/텍스처/재질 퀄리티** (밋밋함, 디테일 부족) | asset-modeler — `td3d-texture-skin` **파일럿 게이트 필수** (아래 §스킨 롤아웃) | qa A-5(스킨 게이트) + playtester 게임거리 육안 |
 | 버그 수정 | qa-engineer로 원인 경계면 진단 → 담당 개발자 | playtester 해당 시나리오 재현 |
 | 애니메이션(클립·모션) | asset-modeler(GLB 클립) ‖ entity-dev(anim 상태) ‖ fx-dev(트윈 연출) — 계약 변경 시 architect 먼저 | qa A-3 클립 실검증 + playtester |
 | 카메라/조명/그림자 | engine-dev | playtester (가독성 체감) |
@@ -63,6 +64,15 @@ description: "3D 타워 디펜스 제작 에이전트 팀(12명)을 조율하는
 | 모바일 대응 | engine-dev(입력·DPR) + ui-dev(터치 UX) | playtester (모바일 뷰포트) |
 | GitHub Pages 배포 | qa-engineer(상대 경로·대소문자·import map 감사) → 오케스트레이터(.nojekyll, gh로 활성화, 사용자 승인 후) | 배포 URL 로드 확인 |
 | 기획 변경 | game-director → 영향 에이전트 연쇄 | 전체 Phase 3~5 |
+
+**스킨 롤아웃 (텍스처 퀄리티 요청 전용 절차):** 에셋 27키에 스킨을 바로 굽지 않는다. 룩 결정은 취향 판정이 섞여 있어, 전량 적용 후 방향이 틀리면 전량 재작업이다.
+
+1. **G1 파일럿** — asset-modeler 단독 호출. 대표 키 1개 × 시안 3종(A 베이크 디테일 / B 핸드페인티드 / C 머티리얼 강화) 제작, 근접 렌더 + **게임거리 렌더**를 `_workspace/shots/`에 남긴다
+2. **G2 선택** — 오케스트레이터가 렌더 이미지를 직접 열어 확인하고 **사용자에게 비교 제시 → 채택 시안·강도 결정**. 결정은 `td3d-texture-skin` §9 채택 기록에 반영 (다음 세션 재현성)
+3. **G3 시리즈** — 채택 시안으로 같은 카테고리 전체 배치 적용 → 일관성 비교 렌더 → qa A-5 게이트
+4. **G4 롤아웃** — 나머지 카테고리 + 아이콘 재렌더 → playtester 게임 내 육안 검증
+
+원본 GLB는 G2 승인 전까지 덮어쓰지 않는다(`_workspace/skin_pilot/`에 파일럿 산출). 승인 후 최초 1회 `assets/models_pre_skin/` 백업.
 
 **복합 업그레이드 (3개 유형 이상 동시):** 라우팅 나열이 아니라 미니 설계를 거친다 — game-director GDD 개정 → system-architect 계약 개정 → 영향 에이전트만 Wave 병렬 투입 → Phase 3~5 정상 수행. 계약을 먼저 고치지 않고 병렬 투입하면 경계면이 어긋난다.
 
